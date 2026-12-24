@@ -1,0 +1,67 @@
+{
+ "format": 1,
+ "id": "_fx",
+ "frames": {
+  "heart1": [
+   "..KK.KK..",
+   ".KHHKHHK.",
+   "KHhHHHHHK",
+   "KHHHHHHHK",
+   ".KHHHHHK.",
+   "..KHHHK..",
+   "...KHK...",
+   "....K...."
+  ],
+  "heart2": [
+   "..K.K..",
+   ".KHKHK.",
+   "KHhHHHK",
+   ".KHHHK.",
+   "..KHK..",
+   "...K..."
+  ],
+  "z1": [
+   "ZZZZ",
+   "..Z.",
+   ".Z..",
+   "ZZZZ"
+  ],
+  "z2": [
+   "ZZZZZ",
+   "...Z.",
+   "..Z..",
+   ".Z...",
+   "ZZZZZ"
+  ],
+  "note": [
+   "...KKKKKK.",
+   "..KNNNNNNK",
+   "..KNNNNNNK",
+   "..KNKKKKNK",
+   ".KKNK.KKNK",
+   "KNNNKKNNNK",
+   "KNNNKKNNNK",
+   ".KKK..KKK."
+  ],
+  "star": [
+   "....K....",
+   "...KSK...",
+   ".KKKSKKK.",
+   "KSSStSSSK",
+   ".KSSSSSK.",
+   "..KSSSK..",
+   ".KSSKSSK.",
+   ".KSK.KSK.",
+   "..K...K.."
+  ]
+ },
+ "palette": {
+  "K": "#4d5f8c",
+  "H": "#ff5c7f",
+  "h": "#ffc2d0",
+  "Z": "#5b93ee",
+  "N": "#8a63e8",
+  "S": "#ffd34d",
+  "t": "#fff3c4"
+ }
+}

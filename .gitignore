@@ -1,0 +1,17 @@
+# build output
+/build/
+bin/
+obj/
+*.exe
+*.zip
+*.pdb
+
+# pictures made by tools/sheet.py and tools/family.py
+/pictures/
+
+# Python
+__pycache__/
+*.pyc
+
+# half-written pet files
+*.json.tmp
