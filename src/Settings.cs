@@ -21,6 +21,8 @@ namespace DeskPets
         public int Count { get { return count; } set { count = Math.Max(MinPets, Math.Min(MaxPets, value)); } }
         public PetChoice[] Pets = new PetChoice[MaxPets];         // always three; the first Count are out
         public bool SameSize, Started;                            // Started: the pets have been let out once
+        public bool MenuSmall;                                    // the floating menu is a small pill
+        public System.Drawing.Point? MenuAt;                      // where the user put it; null: the usual place
         public List<string> HideWhileFiles = new List<string>();
         public Dictionary<string, Tummy> Tummies = new Dictionary<string, Tummy>();
 
@@ -105,6 +107,9 @@ namespace DeskPets
                 if (p == null) continue;
                 s.Pets[i] = new PetChoice { Pet = Json.Text(p, "pet", s.Pets[i].Pet), Colour = Json.Text(p, "colour", ""), Size = Fit(Json.Int(p, "size", usualSize)) };
             }
+            Dictionary<string, object> menu = Json.Sub(d, "menu");
+            s.MenuSmall = Json.Flag(menu, "small", false);
+            if (menu != null && menu.ContainsKey("x") && menu.ContainsKey("y")) s.MenuAt = new System.Drawing.Point(Json.Int(menu, "x", 0), Json.Int(menu, "y", 0));
             object[] files = d.TryGetValue("hideWhileFiles", out v) ? v as object[] : null;
             if (files != null) foreach (object f in files) if (f is string && ((string)f).Length > 0) s.HideWhileFiles.Add((string)f);
             Dictionary<string, object> all = Json.Sub(d, "tummies");
@@ -131,6 +136,9 @@ namespace DeskPets
             foreach (KeyValuePair<string, Tummy> t in Tummies)
                 tummies[t.Key] = new Dictionary<string, object> { { "full", Math.Round(t.Value.Full, 3) }, { "at", Time(t.Value.At) }, { "fedAt", Time(t.Value.FedAt) }, { "fed", t.Value.Fed }, { "day", t.Value.Day } };
             Dictionary<string, object> d = new Dictionary<string, object> { { "format", 1 }, { "count", Count }, { "sameSize", SameSize }, { "started", Started }, { "pets", pets }, { "hideWhileFiles", HideWhileFiles }, { "tummies", tummies } };
+            Dictionary<string, object> menu = new Dictionary<string, object> { { "small", MenuSmall } };
+            if (MenuAt.HasValue) { menu["x"] = MenuAt.Value.X; menu["y"] = MenuAt.Value.Y; }
+            d["menu"] = menu;
             Directory.CreateDirectory(folder);
             string file = Path.Combine(folder, "settings.json"), fresh = file + ".new";
             File.WriteAllText(fresh, Json.Write(d), new UTF8Encoding(false));

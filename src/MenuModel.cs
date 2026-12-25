@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace DeskPets
 {
-    enum Do { Nothing, Chooser, Bigger, Smaller, Size, Count, Feed, FeedAll, Come, Fly, Sleep, Wake, HideHour, Hide, Show, AutoStart, About, Quit }
+    enum Do { Nothing, Chooser, Bigger, Smaller, Size, Count, Feed, FeedAll, Come, Fly, Play, Sleep, Wake, PetHide, PetShow, HideHour, Hide, Show, Menu, AutoStart, About, Quit }
 
     sealed class MenuLine
     {
@@ -45,9 +45,11 @@ namespace DeskPets
             if (s.One || s.Pets == 1) m.Add(L("Feed", Do.Feed, on));
             if (s.Pets > 1) m.Add(L("Feed all", Do.FeedAll, on));
             m.Add(L("Come here", Do.Come, on));
+            m.Add(L("Play", Do.Play, on));
             m.Add(L("Fly now", Do.Fly, on));
             m.Add(s.AllAsleep ? L("Wake up", Do.Wake, on) : L("Sleep", Do.Sleep, on));
             m.Add(L("-", Do.Nothing, true));
+            m.Add(L("Show the menu", Do.Menu, s.Running));
             m.Add(L("Hide for one hour", Do.HideHour, s.Running && !s.ByUser));
             m.Add(s.ByUser ? L("Show", Do.Show, true) : L("Hide", Do.Hide, s.Running));
             m.Add(new MenuLine { Text = "Start with Windows", Do = Do.AutoStart, Ticked = s.AutoStart });

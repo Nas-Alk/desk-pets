@@ -22,10 +22,14 @@ namespace DeskPets
         public bool Shown { get; private set; }
         public event Action<Mouse, int> Mouse;                    // what, and the wheel's notches
 
+        public static int ExStyle(bool through) { return Layered | Top | Tool | NoActivate | (through ? Through : 0); }
+        public const uint ShowFlags = 0x0001 | 0x0002 | 0x0010 | 0x0040;      // no size, no move, no focus, show
+        public const int NoFocusOnClick = 3;
+
         public LayeredWindow(bool through)
         {
             Ui.Check();
-            CreateHandle(new CreateParams { Caption = "Desk Pets", Style = Popup, ExStyle = Layered | Top | Tool | NoActivate | (through ? Through : 0), Width = 1, Height = 1 });
+            CreateHandle(new CreateParams { Caption = "Desk Pets", Style = Popup, ExStyle = ExStyle(through), Width = 1, Height = 1 });
         }
 
         public void Show(Raster r, Point to)
@@ -47,7 +51,7 @@ namespace DeskPets
             Native.BLEND b = new Native.BLEND { Alpha = 255, Format = 1 };
             Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref p, ref s, dc, ref zero, 0, ref b, 2);
             at = to;
-            if (!Shown) { Shown = true; Native.SetWindowPos(Handle, TopMost, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040); }     // no size, no move, no focus, show
+            if (!Shown) { Shown = true; Native.SetWindowPos(Handle, TopMost, 0, 0, 0, 0, ShowFlags); }
         }
 
         public void MoveTo(Point to)
@@ -80,7 +84,7 @@ namespace DeskPets
         {
             switch (m.Msg)
             {
-                case 0x0021: m.Result = new IntPtr(3); return;    // a click does not activate it
+                case 0x0021: m.Result = new IntPtr(NoFocusOnClick); return;    // a click does not activate it
                 case 0x0010: return;                              // nobody closes a pet by accident
                 case 0x0020: Cursor.Current = Cursors.Hand; m.Result = new IntPtr(1); return;
                 case 0x0200:
@@ -176,6 +180,7 @@ namespace DeskPets
         public void Draw()
         {
             Mind m = Pet.Mind; int u = Pet.Scale;
+            if (m.Away) { Hide(); return; }
             Point p = Painter.PetCorner(Pet.Art, m.X, m.Y, m.Mirror, u);
             string key = m.Frame + (m.Mirror ? "<" : ">") + u + Pet.Colour.Id;
             if (key != bodyKey || !body.Shown) { bodyKey = key; Painter.Pet(bodyPic, Pet.Art, Pet.Colour, m.Frame, m.Mirror, u); body.Show(bodyPic, p); }

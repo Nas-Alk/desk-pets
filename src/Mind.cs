@@ -73,6 +73,10 @@ namespace DeskPets
         readonly LinkedList<Act> todo = new LinkedList<Act>();
         Goal goal;
 
+        public bool Away;                                         // hidden by the menu: it stands still, and the others do not see it
+        public double ToyX;                                       // where the mouse is, for playing
+        bool playing; double playEnd;                             // playEnd 0: it has not begun yet
+        public bool Playing { get { return playing; } }
         public bool Hungry;                                       // set from its tummy
         public bool Lively;                                       // fed a short while ago
         public bool Attention;                                    // the mouse rests on it: it stays
@@ -99,11 +103,11 @@ namespace DeskPets
         public string Doing { get { return cur == null ? "" : cur.N; } }
         public bool Sleeping { get { return cur != null && cur.N == "sleep"; } }
         public bool SleepOrdered { get { return sleepOrder; } }
-        public bool Napping { get { return Sleeping && !sleepOrder; } }
+        public bool Napping { get { return !Away && Sleeping && !sleepOrder; } }
         public double NapLeft { get { return Sleeping ? cur.D - cur.T : 0; } }
         public bool HasGoal { get { return goal != null; } }
         /// <summary>Standing about with nothing to do.</summary>
-        public bool Idle { get { return Grounded && cur != null && (cur.N == "sit" || cur.N == "wash" || cur.N == "look") && goal == null && Food == null && foodWaiting == 0 && !sleepOrder; } }
+        public bool Idle { get { return !Away && !playing && Grounded && cur != null && (cur.N == "sit" || cur.N == "wash" || cur.N == "look") && goal == null && Food == null && foodWaiting == 0 && !sleepOrder; } }
         public bool Moving { get { return !Grounded || cur != null && cur.N != "sit" && cur.N != "sleep" && cur.N != "look" && cur.N != "wash"; } }
         /// <summary>The height of its head now, in art pixels.</summary>
         public int HeadTall { get { return Art.Ground + 1 - Art.Boxes[Frame].T; } }
@@ -348,6 +352,7 @@ namespace DeskPets
             Crossing = q.Cross && p.S != q.S;
             string there = Crossing ? (f < 0.5 ? p.S : q.S) : q.S;
             if (there != Screen.Name) { ScreenInfo s = world.ByName(there); if (s == null) { Drop(); return Fast; } SetScreen(s); }
+            if (!Crossing && goal != null && goal.ByUser && (Screen.Name == goal.Screen || a.To != goal.Screen)) { Drop(); return Fast; }      // called: it does not finish its round first
             double dx = q.X - p.X, dy = q.Y - p.Y;
             if (Math.Abs(dx) > 0.35 * Math.Abs(dy)) Face = dx < 0 ? -1 : 1;
             bool glide = rest > 50 * U && a.Done > 70 * U && dy >= -0.05 * Math.Abs(dx) && a.T % 2300 > 1550;      // still while it sinks or floats level
@@ -494,7 +499,7 @@ namespace DeskPets
         /// <summary>Is there no other pet around this place?</summary>
         bool Free(double x, double y, double wide)
         {
-            foreach (Mind o in Others) if (o.Screen == Screen && Math.Abs((o.Grounded ? o.Gy : o.Y) - y) < 12 * U && Math.Abs(o.X - x) < Room(o) - Math.Min(wide, Room(o) / 2)) return false;
+            foreach (Mind o in Others) if (!o.Away && o.Screen == Screen && Math.Abs((o.Grounded ? o.Gy : o.Y) - y) < 12 * U && Math.Abs(o.X - x) < Room(o) - Math.Min(wide, Room(o) / 2)) return false;
             return true;
         }
 
@@ -561,6 +566,7 @@ namespace DeskPets
             if (foodWaiting > 0 && Food == null) { foodWaiting--; PutFood(); }
             if (Food != null) return EatPlan();
             if (goal != null) return GoalPlan();
+            if (playing) { PlayPlan(); return null; }
             if (Attention) { touched = clock; return Sit(700); }
             if (StepAway()) return null;
             if (Hungry && clock >= begAt)
@@ -611,6 +617,17 @@ namespace DeskPets
             Act a = Happy(1520, 7); a.Mirror = true; cheerNotes = 1900; Add(a);
         }
 
+        /// <summary>A few seconds of running after the mouse, in short legs so that it can follow, with a jump after each; at the end a dance.</summary>
+        void PlayPlan()
+        {
+            touched = clock; moved = true;
+            if (playEnd == 0) playEnd = clock + 7000;
+            else if (clock >= playEnd) { playing = false; Dance(); return; }
+            double way = ToyX - X, far = Math.Abs(way), dir = way >= 0 ? 1 : -1;
+            Go(far > 26 * U ? X + dir * Math.Min(far - 12 * U, 90 * U) : X + dir * Between(26, 44) * U, true);      // to the mouse; when it is there, past it
+            Add(Happy(420, 14));
+        }
+
         void Wander(double dir, double l, double r)
         {
             double x = Clamp(X + dir * (Art.Hopper ? (2 + rnd.Next(4)) * Between(13, 19) : Between(28, 95)) * U, l, r);
@@ -622,7 +639,7 @@ namespace DeskPets
         {
             foreach (Mind o in Others)
             {
-                if (o.Screen != Screen || !o.Grounded || Math.Abs(o.Gy - Gy) > 4 || Math.Abs(o.X - X) >= Room(o) * 0.9) continue;
+                if (o.Away || o.Screen != Screen || !o.Grounded || Math.Abs(o.Gy - Gy) > 4 || Math.Abs(o.X - X) >= Room(o) * 0.9) continue;
                 double l, r; Span(out l, out r);
                 double need = Room(o) * 1.15, dir = X > o.X || X == o.X && rnd.Next(2) == 0 ? 1 : -1;
                 double x = o.X + dir * need;
@@ -740,29 +757,36 @@ namespace DeskPets
         public void Feed()
         {
             touched = clock; sleepOrder = false;
-            if (foodWaiting + (Food != null ? 1 : 0) >= 3) return;           // three at once is plenty
-            foodWaiting++; goal = null;
+            if (foodWaiting + (Food != null ? 1 : 0) < 3) foodWaiting++;      // three at once is plenty
+            goal = null; playing = false;
             Interrupt();
         }
 
         public void FlyNow()
         {
-            touched = clock; sleepOrder = false;
+            touched = clock; sleepOrder = playing = false;
+            if (On == On.Air && cur.N != "fly") flyAt = clock;    // in a jump or falling: as soon as it is down
             if (!Grounded || cur.N == "fly") return;
-            Clear(); Up = 0; moved = true; flyAt = clock + Between(60000, 110000);
+            goal = null; Clear(); Up = 0; moved = true; flyAt = clock + Between(60000, 110000);
             Begin(New("fly")); Add(New("fold"));
+        }
+
+        public void PlayNow()
+        {
+            touched = clock; sleepOrder = false; goal = null; playing = true; playEnd = 0;
+            Interrupt();
         }
 
         public void SleepNow(bool on)
         {
             touched = clock;
-            if (on) { sleepOrder = true; goal = null; if (Grounded && cur.N != "fly") { Clear(); Up = 0; Begin(Next()); } }
+            if (on) { sleepOrder = true; goal = null; playing = false; if (Grounded && cur.N != "fly") { Clear(); Up = 0; Begin(Next()); } }
             else if (Sleeping || sleepOrder) { sleepOrder = false; if (Sleeping) { Clear(); Begin(Sit(1500)); } }
         }
 
         public void GoTo(Goal g)
         {
-            goal = g; GoalDone = false;
+            goal = g; GoalDone = playing = false;
             if (g.ByUser) { sleepOrder = false; touched = clock; }
             Interrupt();
         }
@@ -790,7 +814,7 @@ namespace DeskPets
         public void WaitHere(double ms) { if (Idle) { Clear(); Begin(Sit(ms)); } }
 
         // Taken by the mouse. The feet are given; row 4 of the dangling picture hangs at the pointer.
-        public void Grab() { touched = clock; sleepOrder = false; Clear(); goal = null; On = On.Hand; Up = 0; Crossing = false; Begin(New("dangle")); }
+        public void Grab() { touched = clock; sleepOrder = playing = false; Clear(); goal = null; On = On.Hand; Up = 0; Crossing = false; Begin(New("dangle")); }
         public void DragTo(double mouseX, double mouseY)
         {
             if (On != On.Hand) return;

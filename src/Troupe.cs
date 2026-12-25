@@ -42,6 +42,7 @@ namespace DeskPets
         public Tummy Tummy;
         public Mind Mind;
         public double Waited, Wait;
+        public double BackAt = -1;                                // hidden for a time: when it comes back, or -1
         public int Scale { get { return (int)Mind.U; } }
     }
 
@@ -116,12 +117,13 @@ namespace DeskPets
             if (clock >= feelAt) { feelAt = clock + 1000; foreach (Pet p in Pets) Feel(p); }
             foreach (Pet p in Pets)
             {
+                if (p.Mind.Away) continue;
                 p.Waited += dt;
                 if (p.Waited >= p.Wait - 4) { p.Wait = p.Mind.Step(p.Waited); p.Waited = 0; }
             }
             Scene();
             double wait = 1000;
-            foreach (Pet p in Pets) wait = Math.Min(wait, p.Wait - p.Waited);
+            foreach (Pet p in Pets) if (!p.Mind.Away) wait = Math.Min(wait, p.Wait - p.Waited);
             return Math.Max(1, wait);
         }
 
@@ -159,7 +161,7 @@ namespace DeskPets
                 else { Start("follow", a, b, 14000 + 8000 * rnd.NextDouble()); a.Mind.Stroll = true; }
                 return;
             }
-            bool off = clock >= sceneEnd || !first.Mind.Grounded && scene != "follow" || second.Mind.On == On.Hand || first.Mind.On == On.Hand;
+            bool off = clock >= sceneEnd || first.Mind.Away || second.Mind.Away || !first.Mind.Grounded && scene != "follow" || second.Mind.On == On.Hand || first.Mind.On == On.Hand;
             if (scene == "greet")
             {
                 if (!off && second.Mind.GoalDone)
@@ -198,6 +200,42 @@ namespace DeskPets
             who.Mind.GoTo(new Goal { X = Beside(whom, who), Y = whom.Mind.Gy, Screen = whom.Mind.Screen.Name, Hurry = hurry });
             Now(who);
         }
+
+        // ---- what the user asks for, from the menu of a pet and from the floating menu
+        /// <summary>One pet, or all of them for null.</summary>
+        public List<Pet> Who(Pet only) { return Pets.FindAll(delegate(Pet p) { return only == null || p == only; }); }
+        public bool AllAway { get { return Pets.TrueForAll(delegate(Pet p) { return p.Mind.Away; }); } }
+
+        /// <summary>Hidden pets come back first; when all were hidden, only the chosen ones do. x, y: where to come.</summary>
+        public void Order(Do what, Pet only, double x, double y, HideGate gate)
+        {
+            List<Pet> who = Who(only);
+            if (gate.ByUser)
+            {
+                foreach (Pet p in Pets) if (!p.Mind.Away) { p.Mind.Away = true; p.BackAt = gate.UserUntil; }
+                gate.ShowByUser();
+            }
+            if (scene != null && (who.Contains(first) || who.Contains(second))) { first.Mind.Stroll = false; second.Mind.CancelGoal(); End(15000, 40000); }      // its end would cancel the order
+            foreach (Pet p in who)
+            {
+                p.Mind.Away = what == Do.PetHide; p.BackAt = -1;
+                switch (what)
+                {
+                    case Do.Feed: p.Mind.Feed(); break;
+                    case Do.Play: p.Mind.PlayNow(); break;
+                    case Do.Fly: p.Mind.FlyNow(); break;
+                    case Do.Sleep: case Do.Wake: p.Mind.SleepNow(what == Do.Sleep); break;
+                }
+                Now(p);
+            }
+            if (what == Do.Come) Come(only, x, y);
+        }
+
+        /// <summary>"Hide for one hour" is over for those that are still away.</summary>
+        public void Return(double time) { foreach (Pet p in Pets) if (p.Mind.Away && p.BackAt >= 0 && time >= p.BackAt) { p.Mind.Away = false; p.BackAt = -1; Now(p); } }
+
+        /// <summary>Where the mouse is; more pets play side by side.</summary>
+        public void Toy(double x) { for (int i = 0; i < Pets.Count; i++) Pets[i].Mind.ToyX = x + (i - (Pets.Count - 1) / 2.0) * Pets[i].Art.Half * Pets[i].Mind.U * 1.6; }
 
         /// <summary>Come here: everybody runs to the mouse, side by side.</summary>
         public void Come(Pet only, double x, double y)

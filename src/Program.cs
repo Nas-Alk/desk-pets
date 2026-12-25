@@ -8,16 +8,16 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Desk Pets")]
 [assembly: AssemblyProduct("Desk Pets")]
 [assembly: AssemblyDescription("Small pixel pets that live on your desktop")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion("1.1.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace DeskPets
 {
     static class Program
     {
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
         const string Name = @"Local\DeskPets.8f1c2a";
 
         [STAThread]

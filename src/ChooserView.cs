@@ -359,13 +359,13 @@ namespace DeskPets
             if (R(GridX, Top, GridW, Tall).IntersectsWith(clip)) Grid(g);
         }
 
-        void Text(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment how)
+        public static void Text(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment how)
         {
             using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap) { Alignment = how, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
             using (SolidBrush b = new SolidBrush(c)) g.DrawString(s, f, b, r, sf);
         }
 
-        static GraphicsPath Round(RectangleF r, float d)
+        public static GraphicsPath Round(RectangleF r, float d)
         {
             GraphicsPath p = new GraphicsPath(); d = Math.Min(d, Math.Min(r.Width, r.Height));
             p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure();

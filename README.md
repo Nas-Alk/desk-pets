@@ -110,6 +110,6 @@ MIT, see [LICENSE](LICENSE).
 
 ## Roadmap
 
-- A small floating control menu: pick one pet or all, then feed, play, sleep, wake or fly.
+- Done in 1.1: a small floating control menu. Pick one pet or all, then feed, play, fly, sleep, wake, hide or call them. See [docs/MENU.md](docs/MENU.md).
 - More pets and a built release.
 

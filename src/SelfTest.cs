@@ -58,6 +58,9 @@ namespace DeskPets
                 Part("window edges and floors", Edges);
                 Part("settings: saved, read back, broken file set aside, limits", SettingsFile);
                 Part("menu in every state", Menus);
+                Part("floating menu: who, every action, hidden pets, small and big, Remote Desktop, no focus", delegate { FloatingMenu(lib); });
+                Part("floating menu: double clicks, other pets and screens, an old settings file", delegate { MenuTrouble(lib); });
+                Part("floating menu: \"Come here\" at any moment", delegate { ComeAlways(lib); });
                 Part("tummy over simulated hours, feed button", Tummies);
                 Part("chooser by mouse and keyboard", delegate { Chooser(lib); });
                 Part("pet files: broken ones refused, extra folder", delegate { Files(lib); });
@@ -89,7 +92,7 @@ namespace DeskPets
         static void NoWindows()
         {
             Check(Program.Refused(0, "1") == 3 && Program.Refused(1, "1") == 3 && Program.Refused(0, null) == 0 && Program.Refused(1, null) == 2, "DESKPETS_NO_UI is not obeyed");
-            Action[] all = { delegate { new LayeredWindow(false); }, delegate { new AboutForm("", new List<string>(), null); }, delegate { new ChooserForm(null, null); }, delegate { new App(null, null, null); }, delegate { AutoStart.On = false; } };
+            Action[] all = { delegate { new LayeredWindow(false); }, delegate { new AboutForm("", new List<string>(), null); }, delegate { new ChooserForm(null, null); }, delegate { new App(null, null, null); }, delegate { new PetMenuWindow(null); }, delegate { AutoStart.On = false; } };
             foreach (Action a in all) { bool refused = false; try { a(); } catch (InvalidOperationException) { refused = true; } Check(refused, "a window could be made in the self-test"); }
         }
 
@@ -213,7 +216,7 @@ namespace DeskPets
                 MenuState s = new MenuState { Title = "Bunny", One = one, Pets = pets, Size = size, Running = true, AllAsleep = (bits & 1) != 0, AutoStart = (bits & 2) != 0, Hidden = (bits & 4) != 0, ByUser = (bits & 12) == 12, Why = "Hidden: x" };
                 Dictionary<Do, MenuLine> m = new Dictionary<Do, MenuLine>(); int ticks = 0, counts = 0;
                 foreach (MenuLine l in MenuModel.Make(s)) { m[l.Do] = l; if (l.More != null) foreach (MenuLine k in l.More) { if (k.Do == Do.Size && k.Ticked) { ticks++; Check(k.Value == size, "wrong size ticked"); } if (k.Do == Do.Count) { counts++; Check(k.Value >= 1 && k.Value <= 3 && k.Ticked == (k.Value == pets), "wrong number ticked"); } if (k.Do != Do.Nothing && k.Do != Do.Size && k.Do != Do.Count) m[k.Do] = k; } }
-                foreach (Do d in new[] { Do.Chooser, Do.Bigger, Do.Smaller, Do.Come, Do.Fly, Do.HideHour, Do.AutoStart, Do.About, Do.Quit }) Check(m.ContainsKey(d), "the menu has no " + d);
+                foreach (Do d in new[] { Do.Chooser, Do.Bigger, Do.Smaller, Do.Come, Do.Fly, Do.Play, Do.Menu, Do.HideHour, Do.AutoStart, Do.About, Do.Quit }) Check(m.ContainsKey(d), "the menu has no " + d);
                 Check(ticks == (size == 0 ? 0 : 1) && counts == 3, "sizes or numbers in the menu");
                 Check(m[Do.Bigger].Enabled == (size != 8) && m[Do.Smaller].Enabled == (size != 1), "Bigger or Smaller at the end");
                 Check(m.ContainsKey(Do.Wake) == s.AllAsleep && m.ContainsKey(Do.Sleep) != s.AllAsleep, "Sleep or Wake up");
@@ -221,6 +224,194 @@ namespace DeskPets
                 Check(m[Do.Fly].Enabled != s.Hidden && m[Do.AutoStart].Ticked == s.AutoStart, "menu while hidden");
                 Check(m.ContainsKey(Do.Feed) == (one || pets == 1) && m.ContainsKey(Do.FeedAll) == (pets > 1), "Feed and Feed all");
                 Check(m[Do.Quit].Enabled && m[Do.Chooser].Enabled, "Quit or Change pets cannot be used");
+            }
+        }
+
+        /// <summary>The floating menu as in App, with three calm pets on the pretend desktop.</summary>
+        sealed class Bench
+        {
+            public readonly Settings Set = Settings.Fresh(3); public readonly HideGate Gate = new HideGate(); public readonly Troupe Troupe; public readonly PetMenu Menu; public readonly World World;
+            public int Orders; public Point To = new Point(960, 300);
+            public Bench(Library lib, int seed, int pets = 3)
+            {
+                Set.Count = pets; Set.Check(lib); World = DeskRules.MakeWorld(new FakeDesk(0).At(0)); DateTime t = new DateTime(2026, 12, 25, 9, 0, 0, DateTimeKind.Utc);
+                Troupe = new Troupe(lib, Set, World, new Random(seed), delegate { return t; });
+                Menu = new PetMenu(Set, Gate) { Troupe = Troupe };
+                Menu.Order += delegate(Do d, Pet p) { Orders++; Troupe.Order(d, p, To.X, To.Y, Gate); };
+            }
+            public bool Run(double ms, Func<bool> stop) { for (double t = 0; t < ms; t += 33) { Troupe.Step(33); if (stop != null && stop()) return true; } return false; }
+            public void Calm() { Check(Run(300000, delegate { return Troupe.Pets.TrueForAll(delegate(Pet p) { return p.Mind.Idle; }); }), "the pets are never calm together"); }
+            public void Press(string id) { PetMenu.Spot s = Menu.ById(id); Check(s != null, "the floating menu has no " + id); if (s != null) Menu.Click(Menu.At(s.R.X + s.R.Width / 2, s.R.Y + s.R.Height / 2)); }
+        }
+
+        static bool Has(Do d, Mind m)
+        {
+            switch (d)
+            {
+                case Do.Feed: return m.Food != null; case Do.Play: return m.Playing; case Do.Fly: return m.Doing == "fly"; case Do.Come: return m.HasGoal;
+                case Do.Sleep: return m.SleepOrdered; case Do.Wake: return !m.Sleeping && !m.SleepOrdered; case Do.PetHide: return m.Away; default: return !m.Away;
+            }
+        }
+
+        static void FloatingMenu(Library lib)
+        {
+            // Who and what: every action, for all and for each one alone, from calm (Wake: all asleep; Show: all hidden).
+            Do[] deeds = { Do.Feed, Do.Play, Do.Fly, Do.Come, Do.Sleep, Do.Wake, Do.PetHide, Do.PetShow };
+            int seed = 1;
+            foreach (Do d in deeds) foreach (string who in new[] { "all", "pet0", "pet1", "pet2" })
+            {
+                Bench b = new Bench(lib, seed++); b.Calm(); Check(b.Menu.Only == null, "All is not the choice at the start");
+                if (d == Do.Wake) { b.Press("doSleep"); b.Run(500, null); } if (d == Do.PetShow) b.Press("doPetHide");
+                b.Press(who); Pet only = b.Menu.Only; Check(who == "all" ? only == null : only == b.Troupe.Pets[who[3] - '0'], "the wrong pet is chosen: " + who);
+                b.Press("do" + d);
+                foreach (Pet p in b.Troupe.Pets) Check(Has(d, p.Mind) == (only == null || p == only), d + " for " + who + " is wrong for a pet", p.Art.Id + ": " + p.Mind.Doing);
+                Check(!b.Menu.Can(Do.PetHide) == b.Troupe.Who(only).TrueForAll(delegate(Pet p) { return p.Mind.Away; }), "Hide is not true to the screen");
+                Check(b.Menu.Can(Do.PetShow) == b.Troupe.Who(only).Exists(delegate(Pet p) { return p.Mind.Away; }), "Show is not true to the screen");
+                if (d == Do.Play) { Pet q = only ?? b.Troupe.Pets[0]; int jumps = 0; double x = q.Mind.X, least = 1e9; b.Troupe.Toy(1500); b.Run(20000, delegate { if (q.Mind.Doing == "happy") jumps++; least = Math.Min(least, Math.Abs(q.Mind.X - q.Mind.ToyX)); return !q.Mind.Playing; }); Check(!q.Mind.Playing && jumps > 0 && least < Math.Abs(x - q.Mind.ToyX) + 1, "playing does not end, or without a jump"); }
+                if (d == Do.Fly) { Pet q = only ?? b.Troupe.Pets[0]; Check(b.Run(5000, delegate { return q.Mind.On == On.Air; }), "it does not fly"); Check(b.Run(120000, delegate { return q.Mind.Grounded; }), "it does not come down"); }
+            }
+            foreach (PetArt a in lib.Pets)
+            {
+                Bench b = new Bench(lib, seed++, 1); b.Set.Pets[0].Pet = a.Id; b.Set.Pets[0].Colour = ""; Troupe t = new Troupe(lib, b.Set, b.World, new Random(seed), delegate { return new DateTime(2026, 12, 25); });
+                for (int i = 0; i < 9000 && !t.Pets[0].Mind.Idle; i++) t.Step(33);
+                t.Order(Do.Fly, null, 0, 0, b.Gate); bool up = false; for (int i = 0; i < 200; i++) { t.Step(33); up |= t.Pets[0].Mind.On == On.Air && t.Pets[0].Mind.Y < t.Pets[0].Mind.Screen.Floor - 60; } Check(up, "Fly does not lift the " + a.Id);
+            }
+            // Hidden, by this menu or by "Hide" of the other menus: an action brings back the chosen one and nobody else.
+            foreach (bool gate in new[] { true, false }) foreach (Do d in deeds)
+            {
+                if (d == Do.PetHide || d == Do.Wake) continue;
+                Bench b = new Bench(lib, seed++); b.Calm(); if (gate) b.Gate.HideByUser(50000); else b.Press("doPetHide");
+                Check(b.Menu.Showing && b.Menu.Troupe.Pets.TrueForAll(b.Menu.Hidden) && !b.Menu.Can(Do.PetHide) && b.Menu.Can(Do.PetShow), "the menu does not see that all are hidden");
+                b.Press("pet1"); b.Press("do" + d);
+                Check(!b.Gate.Hidden && !b.Menu.Hidden(b.Troupe.Pets[1]) && b.Menu.Hidden(b.Troupe.Pets[0]) && b.Menu.Hidden(b.Troupe.Pets[2]), d + " does not bring back the hidden pet, or the others too");
+                Check(d == Do.PetShow || Has(d, b.Troupe.Pets[1].Mind), d + " is lost when the pet was hidden");
+                double x = b.Troupe.Pets[0].Mind.X; b.Run(9000, null); Check(b.Troupe.Pets[0].Mind.X == x, "a hidden pet walks");
+                b.Troupe.Return(49999); Check(b.Troupe.Pets[0].Mind.Away, "back too early"); b.Troupe.Return(50001); Check(b.Troupe.Pets[0].Mind.Away != gate, "\"Hide for one hour\" is lost for the others");
+            }
+            // Wake only when somebody sleeps.
+            Bench w = new Bench(lib, 900); w.Calm(); Check(!w.Menu.Can(Do.Wake) && w.Menu.Can(Do.Sleep), "Wake can be used when nobody sleeps");
+            w.Press("doWake"); Check(w.Orders == 0, "a grey button does something");
+            w.Press("pet2"); w.Press("doSleep"); Check(w.Menu.Can(Do.Wake) && !w.Menu.Can(Do.Sleep), "Wake cannot be used for a sleeping pet"); w.Press("pet0"); Check(!w.Menu.Can(Do.Wake), "Wake can be used for the wrong pet"); w.Press("all"); Check(w.Menu.Can(Do.Wake) && w.Menu.Can(Do.Sleep), "Wake or Sleep for all");
+            foreach (PetMenu.Spot s in w.Menu.Spots()) Check(w.Menu.Tip(s).Length > 5 && s.R.Right <= PetMenu.BaseW && s.R.Bottom <= PetMenu.BaseH, "a button without an explanation or outside: " + s.Id);
+            // One, two or three pets in the row, and All.
+            for (int n = 1; n <= 3; n++) Check(new Bench(lib, n, n).Menu.Spots().FindAll(delegate(PetMenu.Spot s) { return s.Id == "all" || s.Id.StartsWith("pet"); }).Count == n + 1, "the row of pets");
+            // Small and big, the place, and all of it after a new start.
+            int told = 0; w.Menu.Changed += delegate { told++; }; double z;
+            string dir = Path.Combine(folder, "settings test menu " + DateTime.Now.ToString("HHmmss fff")), note;
+            w.Set.Save(dir); Settings r = Settings.Load(dir, 3, out note); Check(!r.MenuSmall && r.MenuAt == null, "the first place of the menu");
+            Box first = w.Menu.Place(w.World, out z); Check(w.World.Main.Work.Covers(first), "the first place is outside");
+            w.Menu.PutAt(new Point(1850, 1000)); w.Press("title"); Box pill = w.Menu.Place(w.World, out z); Check(w.Menu.Small && pill.W == PetMenu.PillW && w.World.Main.Work.Covers(pill), "a click on the title does not make it small");
+            w.Set.Save(dir); r = Settings.Load(dir, 3, out note); Check(note == null && r.MenuSmall && r.MenuAt == new Point(1850, 1000) && told == 2, "small or its place is not remembered");
+            w.Press("title"); Box big = w.Menu.Place(w.World, out z); Check(!w.Menu.Small && w.World.Main.Work.Covers(big) && w.Set.MenuAt == new Point(1850, 1000), "a click on the pill does not make it big on the screen");
+            w.Set.Save(dir); Check(!Settings.Load(dir, 3, out note).MenuSmall, "big is not remembered"); w.Press("shrink"); Check(w.Menu.Small, "the small button");
+            w.Menu.PutAt(new Point(90000, -90000)); bool on = false; foreach (ScreenInfo s in w.World.Screens) on |= s.Work.Covers(w.Menu.Place(w.World, out z)); Check(on, "the menu is lost when its screen is gone");
+            w.Menu.ShowBig(); Check(!w.Menu.Small && w.Menu.Showing, "Show the menu"); w.Press("close"); Check(!w.Menu.Showing, "the close button"); w.Menu.ShowBig(); Check(w.Menu.Showing, "Show the menu after closing");
+            // Hidden together with the pets, all through the pretend desktop.
+            for (int kind = 0; kind < 3; kind++)
+            {
+                Bench b = new Bench(lib, 950 + kind); FakeDesk desk = new FakeDesk(kind); int gone = 0;
+                for (double t = 0; t < FakeDesk.Length; t += 200)
+                {
+                    b.Gate.Update(t, DeskRules.HideReason(desk.At(t)) ?? desk.FileReason(t)); bool must = false; if (!b.Menu.Showing) gone++;
+                    foreach (object[] m in FakeDesk.MustHide) if (t >= (double)m[0] && t < (double)m[1] + 4900) must = true;
+                    Check(!must || !b.Menu.Showing, "the menu is there while the pets must be hidden"); Check(b.Menu.Showing == !b.Gate.ByRule, "the menu does not follow the rule");
+                }
+                Check(gone > 100, "the rule never hid the menu"); Check(b.Menu.Showing, "the menu does not come back");
+            }
+            // It never takes the keyboard: no activation, tool window, always on top.
+            Check((LayeredWindow.ExStyle(false) & 0x08000088) == 0x08000088 && (LayeredWindow.ShowFlags & 0x10) != 0 && LayeredWindow.NoFocusOnClick == 3, "the window could take the focus");
+        }
+
+        /// <summary>What can go wrong around the floating menu: double clicks, other pets while it is open, other screens, an old settings file.</summary>
+        static void MenuTrouble(Library lib)
+        {
+            double z; string note; int now = int.MaxValue - 70000;      // the clock of Windows starts again at its lowest number
+            // A double click: the window changes under the mouse, the second click must not press what lies there now.
+            for (int x = 0; x < 1920; x += 60) for (int y = 0; y < 1032; y += 43) foreach (bool small in new[] { true, false })
+            {
+                Bench b = Benches(lib, 3); b.Set.MenuAt = new Point(x, y); b.Set.MenuSmall = small; int orders = b.Orders, who = b.Menu.Target;
+                bool quit = false; Action<Do, Pet> seen = delegate { quit = true; }; b.Menu.Order += seen;
+                Box a = b.Menu.Place(b.World, out z); int px = a.L + 60, py = a.T + 20;
+                now = unchecked(now + 60000);
+                foreach (int time in new[] { now, unchecked(now + 250) }) { a = b.Menu.Place(b.World, out z); b.Menu.Click(b.Menu.At((px - a.L) / z, (py - a.T) / z), time); }
+                Check(b.Menu.Small != small && !quit && b.Menu.Open && b.Menu.Target == who, "a double click on the title presses something else", (small ? "pill at " : "menu at ") + x + "," + y + (quit ? ": a button" : ""));
+                b.Menu.Order -= seen; b.Menu.ShowBig(); b.Menu.Target = -1; b.Menu.Open = true;
+            }
+            // All, with one and with two pets.
+            foreach (int n in new[] { 1, 2 }) foreach (Do d in new[] { Do.Feed, Do.Play, Do.Fly, Do.Come, Do.Sleep, Do.PetHide })
+            { Bench b = new Bench(lib, 1200 + n, n); b.Calm(); b.Press("all"); b.Press("do" + d); foreach (Pet p in b.Troupe.Pets) Check(Has(d, p.Mind), d + " for all of " + n + " is wrong"); }
+            // Three foods are waiting and it sleeps: Feed still wakes it.
+            { Bench b = new Bench(lib, 1300, 1); b.Calm(); for (int i = 0; i < 3; i++) b.Press("doFeed"); b.Press("doSleep"); b.Run(3000, null); Check(b.Troupe.Pets[0].Mind.Sleeping, "it does not sleep"); b.Press("doFeed"); Check(b.Run(30000, delegate { return b.Troupe.Pets[0].Mind.Doing == "eat"; }), "Feed does not wake a pet that has three foods waiting"); }
+            // Other pets, or none, while the menu is open and one is chosen.
+            {
+                Bench b = new Bench(lib, 1400); b.Press("pet2"); b.Menu.Hover = b.Menu.Down = "pet2"; string key = b.Menu.Key(1);
+                b.Menu.Troupe = new Bench(lib, 1401, 1).Troupe; Check(b.Menu.Only == null && b.Menu.Hover == null && b.Menu.Key(1) != key && b.Menu.ById("pet2") == null && b.Menu.ById("pet0") != null, "the row does not follow the pets");
+                using (Bitmap p = b.Menu.Picture(1)) Check(p.Width == PetMenu.BaseW, "the menu cannot be drawn after a change");
+                b.Menu.Troupe = null; Check(!b.Menu.Showing && b.Menu.Only == null && b.Menu.ById("pet0") == null, "the menu is there without pets"); int o = b.Orders; b.Press("doFeed"); Check(b.Orders == o, "a button works without pets");
+            }
+            // Any place, any screens, any size of the pets: whole on a screen, and "Come here" is on the same one.
+            Random r = new Random(5);
+            for (int i = 0; i < 6000; i++)
+            {
+                Bench b = Benches(lib, 1 + i % 3); World w = i % 4 == 3 ? Tall() : DeskRules.MakeWorld(new FakeDesk(i % 4).At(i * 100)); b.Set.MenuAt = new Point(r.Next(-6000, 9000), r.Next(-4000, 5000)); b.Set.MenuSmall = r.Next(2) == 0;
+                foreach (PetChoice c in b.Set.Pets) c.Size = 1 + r.Next(8); foreach (Pet p in b.Troupe.Pets) p.Mind.Resized();
+                Box a = b.Menu.Place(w, out z); ScreenInfo on = w.Screens.Find(delegate(ScreenInfo s) { return s.Work.Covers(a); }); Check(on != null, "the menu is not whole on a screen");
+                Point to = b.Menu.ComeTo(w); if (on != null) Check(w.At(to.X, to.Y) == on, "\"Come here\" goes to another screen than the menu's", a + " to " + to.X);
+                b.Set.MenuSmall = false;
+            }
+            // The file of version 1.0, and rubbish in the new part.
+            string dir = Path.Combine(folder, "settings test old " + DateTime.Now.ToString("HHmmss fff")); Directory.CreateDirectory(dir);
+            foreach (string menu in new[] { "", ",\"menu\":7", ",\"menu\":{\"small\":\"x\",\"x\":\"a\",\"y\":null}", ",\"menu\":{\"x\":1e300,\"y\":5}" })
+            {
+                File.WriteAllText(Path.Combine(dir, "settings.json"), "{\"format\":1,\"count\":3,\"sameSize\":false,\"started\":true,\"pets\":[{\"pet\":\"parrot\",\"colour\":\"blue\",\"size\":3},{\"pet\":\"frog\",\"colour\":\"blue\",\"size\":3},{\"pet\":\"unicorn\",\"colour\":\"rainbow\",\"size\":3}],\"hideWhileFiles\":[],\"tummies\":{}" + menu + "}");
+                Settings s = Settings.Load(dir, 3, out note); s.Check(lib); Check(note == null && s.Count == 3 && s.Started && s.Pets[1].Pet == "frog" && !s.MenuSmall, "an old settings file is not read", menu);
+            }
+        }
+        static readonly Bench[] benches = new Bench[4];
+        static Bench Benches(Library lib, int pets) { return benches[pets] ?? (benches[pets] = new Bench(lib, 1500 + pets, pets)); }
+        /// <summary>Two high screens at 200% beside each other.</summary>
+        static World Tall()
+        {
+            DeskState d = new DeskState();
+            d.Screens.Add(new ScreenInfo { Name = "one", Bounds = new Box(0, 0, 1080, 1920), Work = new Box(0, 0, 1080, 1824), Scale = 2, Primary = true });
+            d.Screens.Add(new ScreenInfo { Name = "two", Bounds = new Box(1080, 0, 2160, 1920), Work = new Box(1080, 0, 2160, 1824), Scale = 2 });
+            return DeskRules.MakeWorld(d);
+        }
+
+        /// <summary>Called at any moment, from the air, from sleep, while eating, in the middle of a greeting, hidden: they come.</summary>
+        static void ComeAlways(Library lib)
+        {
+            string[] ids = { "", "doFeed", "doPlay", "doFly", "doSleep", "doPetHide" }; int scene = 0;
+            for (int i = 0; i < 1200; i++)
+            {
+                Bench b = new Bench(lib, 3000 + i); b.Menu.PutAt(new Point(i * 397 % 4300, i * 211 % 1000));
+                b.Run(20000 + i * 911 % 60000, null);
+                if (i % 2 == 0) b.Run(60000, delegate { return b.Troupe.Scenes.Count > 0 || b.Troupe.Pets.Exists(delegate(Pet p) { return p.Mind.HasGoal; }); });
+                foreach (Pet p in b.Troupe.Pets) if (p.Mind.HasGoal) scene++;
+                string id = ids[i % ids.Length]; if (id != "") { b.Press(id); b.Run(i % 5 * 400, null); }
+                b.To = b.Menu.ComeTo(b.World); b.Press("doCome");
+                List<Pet> late = new List<Pet>(b.Troupe.Pets);
+                b.Run(60000, delegate { late.RemoveAll(delegate(Pet p) { return p.Mind.GoalDone && !p.Mind.Away && p.Mind.Screen == b.World.At(b.To.X, b.To.Y); }); return late.Count == 0; });
+                Check(late.Count == 0, "\"Come here\" did not bring a pet", "try " + i + " after " + id + ": " + (late.Count == 0 ? "" : late[0].Art.Id + " " + late[0].Mind.Doing));
+            }
+            Check(scene > 10, "no scene was interrupted");
+        }
+
+        static void MenuPictures(Library lib, List<PetArt> todo)
+        {
+            Settings set = Settings.Fresh(3); set.Count = 3; for (int i = 0; i < 3; i++) set.Pets[i].Pet = todo[(i * 4) % todo.Count].Id; set.Check(lib);
+            HideGate gate = new HideGate(); World w = DeskRules.MakeWorld(new FakeDesk(0).At(0));
+            PetMenu m = new PetMenu(set, gate) { Troupe = new Troupe(lib, set, w, new Random(3), delegate { return DateTime.UtcNow; }) };
+            using (Bitmap sheet = new Bitmap(1180, 800, PixelFormat.Format32bppPArgb)) using (Graphics g = Graphics.FromImage(sheet))
+            {
+                g.Clear(Color.FromArgb(96, 140, 170));
+                Action<int, int, double> draw = delegate(int x, int y, double z) { using (Bitmap b = m.Picture(z)) g.DrawImage(b, new Rectangle(x, y, b.Width, b.Height)); };
+                draw(20, 20, 1);
+                m.Troupe.Pets[0].Mind.Away = true; m.Target = 1; m.Hover = "doPlay"; draw(20, 280, 1); draw(360, 20, 1.5);
+                using (Bitmap b = PetMenu.TipPicture(m.Tip(m.ById("doPlay")), 1.5)) g.DrawImage(b, new Rectangle(360, 375, b.Width, b.Height));
+                m.Target = -1; m.Hover = null; set.MenuSmall = true; draw(20, 540, 1); draw(150, 540, 1.5); draw(330, 540, 2);
+                set.MenuSmall = false; set.Count = 1; m.Troupe = new Troupe(lib, set, w, new Random(3), delegate { return DateTime.UtcNow; }); draw(850, 20, 1); gate.ByUser = true; draw(850, 280, 1);
+                Save(sheet, "floating menu.png");
             }
         }
 
@@ -412,7 +603,8 @@ namespace DeskPets
                     foreach (Pet p in Troupe.Pets) Troupe.Now(p);
                 }
                 if (deed >= deeds.Count || T < deeds[deed]) return;
-                int k = deed++ % 11; Pet one = Troupe.Pets[rnd.Next(Troupe.Pets.Count)];
+                foreach (Pet p in Troupe.Pets) if (p.Mind.Away) Troupe.Order(Do.Come, p, 500, 500, Gate);
+                int k = deed++ % 13; Pet one = Troupe.Pets[rnd.Next(Troupe.Pets.Count)];
                 Box s = Look.Screens[rnd.Next(Look.Screens.Count)].Bounds;
                 switch (k)
                 {
@@ -423,6 +615,8 @@ namespace DeskPets
                     case 5: one.Mind.FlyNow(); break;
                     case 7: { int was = one.Choice.Size; one.Choice.Size = Settings.Fit(was + (rnd.Next(2) == 0 ? 1 : -1)); one.Mind.Resized(); one.Choice.Size = was; one.Mind.Resized(); break; }
                     case 8: one.Mind.SleepNow(true); break;
+                    case 11: Troupe.Toy(s.L + s.W * rnd.NextDouble()); Troupe.Order(Do.Play, rnd.Next(2) == 0 ? one : null, 0, 0, Gate); break;
+                    case 12: Troupe.Order(Do.PetHide, one, 0, 0, Gate); break;
                     case 10: foreach (Pet p in Troupe.Pets) p.Mind.SleepNow(false); deeds.RemoveAll(delegate(double d) { return d > T && d < T + 320000 && T < 300000 && T > 90000; }); break;     // now and then nobody touches them for a long time
                 }
                 foreach (Pet p in Troupe.Pets) Troupe.Now(p);
@@ -434,6 +628,7 @@ namespace DeskPets
                 for (int i = 0; i < Troupe.Pets.Count; i++)
                 {
                     Pet p = Troupe.Pets[i]; Mind m = p.Mind; int u = p.Scale;
+                    if (m.Away) continue;
                     if (m.Doing == "beg" && doing[i] != "beg") Begged++;
                     doing[i] = m.Doing;
                     if (p.Waited == 0) { int kind = m.Sleeping ? 2 : m.Doing == "sit" && m.Fx.Count == 0 && m.Food == null ? 1 : 0; if (kind > 0 || m.Moving) { steps[kind]++; time[kind] += p.Wait; } }
@@ -449,7 +644,7 @@ namespace DeskPets
                     for (int j = 0; j < i; j++)
                     {
                         Mind o = Troupe.Pets[j].Mind;
-                        if (m.Doing != "sit" || o.Doing != "sit" || o.Screen != m.Screen || Math.Abs(o.Gy - m.Gy) > 4) continue;
+                        if (o.Away || m.Doing != "sit" || o.Doing != "sit" || o.Screen != m.Screen || Math.Abs(o.Gy - m.Gy) > 4) continue;
                         restTime += dt; if (Math.Abs(o.X - m.X) < (p.Art.Half * u + Troupe.Pets[j].Art.Half * o.U) * 0.4) tooNear += dt;
                     }
                 }
@@ -466,7 +661,7 @@ namespace DeskPets
             /// <summary>At the end everybody comes down by itself.</summary>
             public void Settle()
             {
-                foreach (Pet p in Troupe.Pets) p.Mind.Release();
+                foreach (Pet p in Troupe.Pets) { p.Mind.Away = false; p.Mind.Release(); }
                 bool down = false;
                 for (int i = 0; i < 90000 / 33 && !down; i++) { Troupe.Step(33); down = Troupe.Pets.TrueForAll(delegate(Pet p) { return p.Mind.Grounded; }); }
                 Bad(down, "it does not come down at the end");
@@ -525,6 +720,7 @@ namespace DeskPets
                 using (Graphics g = Graphics.FromImage(b)) { g.Clear(Color.Black); g.TranslateTransform(0, 120); DrawDesk(g, desk.Look); foreach (Pet p in desk.Troupe.Pets) DrawPet(g, lib.Fx, p, false); }
                 using (Bitmap half = new Bitmap(b, 2240, 720)) Save(half, "desktop with three pets (half size).png");
             }
+            MenuPictures(lib, todo);
             // 3. Moments, cut out of running time.
             Moments(lib, todo);
         }
