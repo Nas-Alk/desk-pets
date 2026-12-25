@@ -107,3 +107,9 @@ If you try one of these, a report of what you saw is welcome.
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
+
+## Roadmap
+
+- A small floating control menu: pick one pet or all, then feed, play, sleep, wake or fly.
+- More pets and a built release.
+
